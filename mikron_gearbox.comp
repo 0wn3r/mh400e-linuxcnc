@@ -26,9 +26,10 @@ that gives the exact speed inside that gear (stepless, 40 rpm .. 4800 rpm).
 
 The gear table speeds are the synchronous speeds at *base-freq* (50 Hz). A requested
 speed S runs in gear c at f = base-freq * S / c. The lowest gear with
-c * max-freq / base-freq >= S is selected, so f stays between about 47 Hz and
-*max-freq* (60 Hz). While the spindle stays on, the current gear is kept as long as
-f stays between *hold-freq* and *max-freq* to avoid needless shifts.
+c * shift-freq / base-freq >= S is selected, so f stays between about 40 Hz and
+*shift-freq* (50 Hz, no field weakening). Only the highest gear runs above
+*shift-freq*, up to *max-freq* (60 Hz, 4800 rpm). While the spindle stays on, the
+current gear is kept as long as f stays between *hold-freq* and *shift-freq*.
 
 Speeds between 0 and *min-rpm* are raised to *min-rpm*. When the spindle is off
 (spindle-on FALSE) or S is 0 the gearbox is shifted to neutral.
@@ -80,7 +81,8 @@ param rw float cycletime = 77 "Gear change timeout, s";
 param rw float min_rpm = 40 "Lowest spindle speed, lower requests are raised to it";
 param rw float base_freq = 50 "Frequency the gear table speeds refer to, Hz";
 param rw float max_freq = 60 "Highest VFD frequency, Hz";
-param rw float hold_freq = 45 "Keep the current gear down to this frequency, Hz";
+param rw float shift_freq = 50 "Highest frequency in all but the top gear, Hz";
+param rw float hold_freq = 40 "Keep the current gear down to this frequency, Hz";
 param rw float twitch_freq = 10 "VFD frequency during a gear-mesh twitch, Hz";
 param rw float settle_time = 0.3 "Frequency stays 0 this long after a new gear request, s";
 param rw float accel_rate = 20 "VFD acceleration, Hz/s (max-freq / acceleration time)";
@@ -144,7 +146,7 @@ FUNCTION(_)
         double smax = mikron_gears[MIKRON_MAX_GEAR_INDEX].key * max_freq / base_freq;
         if (s < min_rpm) s = min_rpm;
         if (s > smax) s = smax;
-        want = select_gear_stepless(s, cur, base_freq, max_freq, hold_freq);
+        want = select_gear_stepless(s, cur, base_freq, shift_freq, max_freq, hold_freq);
     }
     else
     {

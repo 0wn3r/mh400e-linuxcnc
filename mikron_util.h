@@ -36,14 +36,14 @@ functions directly in the header files.
  * runs in gear c at f = f_base * rpm / c.
  *
  * The current gear (cur_index, gear table index, < MIKRON_MIN_RPM_INDEX if none)
- * is kept while f stays within [f_hold, f_max]. Otherwise the lowest
- * gear that reaches rpm at f_max is returned. rpm must be > 0; it is not
- * clamped here.
+ * is kept while f stays within [f_hold, f_shift]. Otherwise the lowest
+ * gear that reaches rpm at f_shift is returned. Only the highest gear runs
+ * above f_shift, up to f_max. rpm must be > 0; it is not clamped here.
  *
  * Returns the gear table index.
  */
 static int select_gear_stepless(double rpm, int cur_index, double f_base,
-                                double f_max, double f_hold);
+                                double f_shift, double f_max, double f_hold);
 
 /* really ugly way of keeping more order and splitting the sources,
  * halcompile does not allow to link multipe source files together, so

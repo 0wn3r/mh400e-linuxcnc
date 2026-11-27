@@ -27,7 +27,7 @@ functions directly in the header files.
 
 
 static int select_gear_stepless(double rpm, int cur_index, double f_base,
-                                double f_max, double f_hold)
+                                double f_shift, double f_max, double f_hold)
 {
     int i;
     const double eps = 1e-6;
@@ -35,8 +35,9 @@ static int select_gear_stepless(double rpm, int cur_index, double f_base,
     if (cur_index >= MIKRON_MIN_RPM_INDEX && cur_index <= (int)MIKRON_MAX_GEAR_INDEX)
     {
         double c = mikron_gears[cur_index].key;
+        double f_up = (cur_index == (int)MIKRON_MAX_GEAR_INDEX) ? f_max : f_shift;
         if (rpm >= c * f_hold / f_base - eps &&
-            rpm <= c * f_max / f_base + eps)
+            rpm <= c * f_up / f_base + eps)
         {
             return cur_index;
         }
@@ -44,7 +45,7 @@ static int select_gear_stepless(double rpm, int cur_index, double f_base,
 
     for (i = MIKRON_MIN_RPM_INDEX; i <= (int)MIKRON_MAX_GEAR_INDEX; i++)
     {
-        if (mikron_gears[i].key * f_max / f_base >= rpm - eps)
+        if (mikron_gears[i].key * f_shift / f_base >= rpm - eps)
         {
             return i;
         }
