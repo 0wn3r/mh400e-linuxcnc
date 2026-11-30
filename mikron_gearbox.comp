@@ -36,9 +36,11 @@ Speeds between 0 and *min-rpm* are raised to *min-rpm*. When the spindle is off
 
 *vfd-freq* is 0 while a gear change is running or has just been requested, and
 *twitch-freq* while *twitch* is TRUE (gear-mesh twitch from the ladder).
-*at-speed* is set when a model of the VFD ramp (*accel-rate*/*decel-rate*, Hz/s, matched to
-the VFD acceleration/deceleration times) has reached *vfd-freq* while the VFD gets a run
-command (*run-forward* or *run-reverse*).
+*at-speed* follows the VFD "frequency reached" output (*vfd-at-speed*) while the VFD gets a
+run command (*run-forward* or *run-reverse*) for a real speed, outside gear changes and
+twitches, once it has been TRUE for *at-speed-delay* since the last change of *vfd-freq*.
+If that does not happen within *at-speed-timeout* seconds, *at-speed-fault* is set until the
+run command goes away.
 """;
 
 author "Sergey 'Jin' Bostandzhyan && Eduard Kachur";
@@ -46,8 +48,8 @@ license "GPL";
 
 /* to be connected with spindle.0.speed-out-abs */
 pin in float spindle_speed_in_abs = 0 "Desired spindle speed in rpm, always positive regardless of spindle direction";
-pin out float spindle_speed_out_rps = 0 "Estimated spindle speed in revolutions per second (from the VFD ramp model)";
-pin out float spindle_speed_out = 0 "Estimated spindle speed in rpm (from the VFD ramp model)";
+pin out float spindle_speed_out_rps = 0 "Commanded spindle speed in revolutions per second while at speed";
+pin out float spindle_speed_out = 0 "Commanded spindle speed in rpm while at speed";
 
 pin out bit block_one_forward = 0 "Request forward position for block 1";
 pin out bit block_one_middle = 0 "Request middle position for block 1";
@@ -67,10 +69,11 @@ pin in bit machine_ready = 0 "Machine on";
 pin in bit twitch = 0 "Gear-mesh twitch from the ladder, VFD runs at twitch-freq";
 pin in bit run_forward = 0 "VFD run forward command (X1)";
 pin in bit run_reverse = 0 "VFD run reverse command (X2)";
+pin in bit vfd_at_speed = 0 "VFD frequency reached output";
 
 pin out float vfd_freq = 0 "VFD frequency command in Hz (to the analog output)";
-pin out bit at_speed = 0 "VFD ramp model has reached vfd-freq";
-pin out float freq_model = 0 "Modelled VFD output frequency, Hz";
+pin out bit at_speed = 0 "VFD has reached vfd-freq";
+pin out bit at_speed_fault = 0 "VFD did not reach vfd-freq within at-speed-timeout";
 pin out s32 gear = 0 "Requested gear table index, 0 = neutral";
 pin out float gear_rpm = 0 "Synchronous speed of the requested gear at base-freq";
 
@@ -85,14 +88,15 @@ param rw float shift_freq = 50 "Highest frequency in all but the top gear, Hz";
 param rw float hold_freq = 40 "Keep the current gear down to this frequency, Hz";
 param rw float twitch_freq = 10 "VFD frequency during a gear-mesh twitch, Hz";
 param rw float settle_time = 0.3 "Frequency stays 0 this long after a new gear request, s";
-param rw float accel_rate = 20 "VFD acceleration, Hz/s (max-freq / acceleration time)";
-param rw float decel_rate = 20 "VFD deceleration, Hz/s (max-freq / deceleration time)";
-param rw float at_speed_tol = 0.5 "at-speed tolerance, Hz";
+param rw float at_speed_delay = 0.5 "vfd-at-speed must be TRUE this long after a vfd-freq change, s";
+param rw float at_speed_timeout = 10 "at-speed-fault if not at speed this long while running, s";
 
 variable double ctimer = 0;
 variable double settle = 0;
 variable int cur = -1;
-variable double est_gear = 0;
+variable double t_far = 0;
+variable double t_wait = 0;
+variable double last_out = 0;
 
 function _;
 
@@ -132,8 +136,10 @@ FUNCTION(_)
         settle = 0;
         vfd_freq = 0;
         at_speed = 0;
-        freq_model = 0;
-        est_gear = 0;
+        at_speed_fault = 0;
+        t_far = 0;
+        t_wait = 0;
+        last_out = 0;
         spindle_speed_out = 0;
         spindle_speed_out_rps = 0;
         return;
@@ -201,30 +207,32 @@ FUNCTION(_)
     if (out < 0) out = 0;
     vfd_freq = out;
 
-    /* model of the VFD ramp */
+    /* VFD frequency reached; ignored until it had time to see a new command */
     {
         int running = run_forward || run_reverse;
-        double goal = running ? out : 0;
-        double f = freq_model;
-        if (f < goal)
-        {
-            f += accel_rate * fperiod;
-            if (f > goal) f = goal;
-        }
-        else if (f > goal)
-        {
-            f -= decel_rate * fperiod;
-            if (f < goal) f = goal;
-        }
-        freq_model = f;
+        int wanted = running && target > 0 && !changing && !twitch;
 
-        at_speed = running && target > 0 && !changing && !twitch
-                   && fabs(freq_model - out) <= at_speed_tol;
+        if (!vfd_at_speed || !running || fabs(out - last_out) > 0.01)
+            t_far = 0;
+        else if (t_far < at_speed_delay)
+            t_far += fperiod;
+        last_out = out;
+
+        at_speed = wanted && t_far >= at_speed_delay;
+
+        /* timeout while waiting for the VFD */
+        if (wanted && !at_speed)
+        {
+            t_wait += fperiod;
+            if (t_wait > at_speed_timeout) at_speed_fault = 1;
+        }
+        else
+        {
+            t_wait = 0;
+        }
+        if (!running) at_speed_fault = 0;
     }
 
-    /* keep the last gear for the estimate while the spindle coasts down
-     * after a neutral request */
-    if (gear_rpm > 0 || freq_model <= 0) est_gear = gear_rpm;
-    spindle_speed_out = est_gear * freq_model / base_freq;
+    spindle_speed_out = at_speed ? s : 0;
     spindle_speed_out_rps = spindle_speed_out / 60.0;
 }
