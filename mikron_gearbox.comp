@@ -75,6 +75,7 @@ pin out float vfd_freq = 0 "VFD frequency command in Hz (to the analog output)";
 pin out bit at_speed = 0 "VFD has reached vfd-freq";
 pin out bit at_speed_fault = 0 "VFD did not reach vfd-freq within at-speed-timeout";
 pin out s32 gear = 0 "Requested gear table index, 0 = neutral";
+pin out bit gear_ok = 0 "A speed gear is requested, settled and no change is running: the ladder may start the spindle";
 pin out float gear_rpm = 0 "Synchronous speed of the requested gear at base-freq";
 
 pin out bit estop_out = 0 "Gear change took longer than cycletime";
@@ -130,6 +131,7 @@ FUNCTION(_)
         set_gear_request(&zero_gear);
         cur = -1;
         gear = 0;
+        gear_ok = 0;
         gear_rpm = 0;
         estop_out = 0;
         ctimer = 0;
@@ -188,6 +190,7 @@ FUNCTION(_)
     }
 
     gear = cur;
+    gear_ok = (cur > 0 && cur == want && !changing && settle >= settle_time);
     gear_rpm = (cur > 0) ? mikron_gears[cur].key : 0;
 
     /* frequency for the requested speed in the requested gear */
